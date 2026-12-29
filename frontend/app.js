@@ -21,7 +21,7 @@ function motionButton(){const b=$("#motion-toggle");b.setAttribute("aria-pressed
 motionButton();
 async function api(path,options={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
- try{const res=await fetch("/api/"+path,{...options,signal:controller.signal,cache:"no-store"});if(!res.ok)throw Error("Request failed ("+res.status+"). Check the server and retry.");return await res.json()}catch(e){if(e.name==="AbortError")throw Error("Request timed out. Check the server; review the audit log before retrying.");throw e}finally{clearTimeout(timer)}
+ try{const res=await fetch("/api/"+path,{...options,signal:controller.signal,cache:"no-store",headers:{...options.headers,"X-Fsociety":"1"}});if(res.status===401)location.replace("/login.html");if(!res.ok)throw Error("Request failed ("+res.status+"). Check the server and retry.");return await res.json()}catch(e){if(e.name==="AbortError")throw Error("Request timed out. Check the server; review the audit log before retrying.");throw e}finally{clearTimeout(timer)}
 }
 const alerts=()=>events.filter(e=>e.risk.decision==="BLOCK");
 const count=p=>events.filter(p).length;
@@ -110,9 +110,11 @@ function render({animate=false,replay=false}={}){
 }
 function clearSelection(){document.querySelectorAll(".scenario.selected").forEach(el=>el.classList.remove("selected"))}
 function useScenario(s,i,existing=null){
+ if(!agents.some(a=>a.id===s.agent)){toast("Administrator profile required for this scenario","error");return}
  selected=i;state={agent:s.agent,prompt:s.prompt,document:""};result=existing;error="";render({animate:true,replay:!!existing});
 }
 function startDemo(){
+ if(!agents.some(a=>a.id==="hr-admin")){toast("Sign in as administrator for the full guided demo","error");return}
  if(busy){toast("Wait for the current assessment to finish.","error");return}
  demo={active:true,index:0,paused:false,results:new Map()};page="Agent Playground";useScenario(scenarios[0],0);window.scrollTo({top:0});
 }

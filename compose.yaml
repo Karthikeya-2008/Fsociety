@@ -4,6 +4,9 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
+      APP_ORIGIN: http://127.0.0.1:8000
+      FS_ADMIN_CODE: ${FS_ADMIN_CODE:?Set an admin code}
+      FS_ANALYST_CODE: ${FS_ANALYST_CODE:?Set an analyst code}
       AUDIT_DB: /data/audit.db
     volumes:
       - audit:/data

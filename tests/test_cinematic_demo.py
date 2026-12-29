@@ -1,6 +1,6 @@
 """Exercise every guided presentation scenario against the actual HTTP API."""
 import pytest
-from fastapi.testclient import TestClient
+from demo_test_client import signed_client as TestClient
 from backend.main import create_app
 from backend.audit import Audit
 

@@ -2,7 +2,7 @@
 import json
 import tempfile
 from pathlib import Path
-from fastapi.testclient import TestClient
+from demo_test_client import signed_client as TestClient
 from sklearn.metrics import accuracy_score,precision_score,recall_score,f1_score,confusion_matrix
 from backend.security import classifier,HOLDOUT,inspect
 from backend.main import create_app
