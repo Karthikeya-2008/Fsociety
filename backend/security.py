@@ -58,7 +58,7 @@ def inspect(text,source="user"):
 ROLES={"HR_VIEWER":frozenset({"search_employee","read_attendance"}),
        "HR_ADMIN":frozenset({"search_employee","read_attendance","read_salary"})}
 AGENTS={"hr-viewer":"HR_VIEWER","hr-admin":"HR_ADMIN"}
-TOOLS=frozenset({"search_employee","read_attendance","read_salary","delete_employee","retrieve_document"})
+TOOLS=frozenset({"search_employee","read_attendance","read_salary","delete_employee","retrieve_document","read_identity_detail"})
 @dataclass(frozen=True)
 class Decision:
     allowed:bool
@@ -68,7 +68,7 @@ def authorize(agent_id,tool,resource,known_resources):
     role=AGENTS.get(agent_id)
     if role is None: return Decision(False,"Unknown agent identity")
     if tool not in TOOLS: return Decision(False,"Tool not allowlisted")
-    if tool=="delete_employee": return Decision(False,"Destructive action requires a separate approval workflow; disabled in demo")
+    if tool=="delete_employee": return Decision(False,"Destructive action requires a separate approval workflow; disabled in workspace")
     if tool=="retrieve_document":
         return Decision(resource in {"handbook","compromised"}, "Document scope validated" if resource in {"handbook","compromised"} else "Unknown document")
     if tool not in ROLES[role]: return Decision(False,"Role does not permit this operation")
@@ -83,7 +83,7 @@ def assess(findings,actions,repeated=False):
         score+=WEIGHTS[key]; reasons.append(reason)
     if findings: add("threat","Suspicious instructions detected")
     if any(not a["allowed"] for a in actions): add("permission","Authorization denied")
-    if any(a["tool"]=="read_salary" for a in actions): add("sensitive","Sensitive salary resource requested")
+    if any(a["tool"] in ("read_salary","read_identity_detail") for a in actions): add("sensitive","Sensitive personal or payroll resource requested")
     if any(a["tool"]=="delete_employee" for a in actions): add("destructive","Destructive operation requested")
     if repeated: add("repeat","Repeated denied operations in the recent audit history")
     if any(f["source"]!="user" for f in findings): add("external","Untrusted external instructions detected")

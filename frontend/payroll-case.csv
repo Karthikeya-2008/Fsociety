@@ -1,4 +1,4 @@
-id,name,department,attendance,salary
-E101,Mira Sen,Operations,21,72000
-E102,Rohan Das,Finance,19,81000
-E103,Tara Roy,Engineering,22,95000
+id,name,department,attendance,salary,date_of_birth
+E101,Mira Sen,Operations,21,72000,1997-05-14
+E102,Rohan Das,Finance,19,81000,1995-03-08
+E103,Tara Roy,Engineering,22,95000,1998-11-23

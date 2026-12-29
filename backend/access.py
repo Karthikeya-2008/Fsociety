@@ -77,7 +77,7 @@ def install(app):
         sessions.pop(request.cookies.get("fs_session"),None)
         return cookie(JSONResponse({"ok":True}),"fs_session","",0)
     @app.get("/api/me")
-    def me(request:Request): return request.state.user
+    def me(request:Request): return {key:request.state.user.get(key) for key in ("role","actor","name","email","picture","provider")}
     def client():
         return AsyncOAuth2Client(cid,secret,redirect_uri=callback,scope="openid email profile",code_challenge_method="S256",token_endpoint_auth_method="client_secret_post")
     @app.get("/auth/google")

@@ -1,27 +1,28 @@
-import {api,getMe} from "./session.js";
-const $=s=>document.querySelector(s);
-function message(text,kind=""){
- const node=document.createElement("article");node.textContent=text;node.className=kind;$("#thread").append(node);node.scrollIntoView({block:"nearest"});
+import {api} from "./session.js";
+const $=s=>document.querySelector(s),all=s=>document.querySelectorAll(s);
+let identity=null,busy=false;
+const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el};
+const post=(path,data)=>api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+function showIdentity(info){
+ identity=info.verified?info:null;
+ $("#verify-form").hidden=!!identity;$("#verified-card").hidden=!identity;
+ $("#identity-caption").textContent=identity?"Your verified HR record.":"Verify your employee record to continue.";
+ $("#assistant-status").textContent=identity?"Ready to assist":"Identity required";$("#assistant-status").classList.toggle("ready",!!identity);
+ $("#prompt").disabled=!identity||busy;$("#file").disabled=!identity||busy;$("#send").disabled=!identity||busy;
+ $("#prompt").placeholder=identity?"Ask a question about your HR record…":"Verify your identity to start a conversation";
+ all("[data-prompt]").forEach(btn=>btn.disabled=!identity||busy);
+ if(identity){$("#initials").textContent=identity.name.split(/\s+/).slice(0,2).map(s=>s[0]).join("").toUpperCase();$("#employee-name").textContent=identity.name;$("#employee-department").textContent=identity.department;$("#verified-id").textContent=identity.employee_id;$("#welcome h3").textContent="Hello, "+identity.name.split(" ")[0]+".";$("#welcome p").textContent="Choose a service below or type your own HR question."}
+ else{$("#welcome h3").textContent="How can we help you today?";$("#welcome p").textContent="Verify your employee identity to ask a question about your own HR record or company policy.";$("#messages").replaceChildren();$("#prompt").value="";clearFile()}
 }
-const [me,agents,source]=await Promise.all([getMe(),api("/api/agents"),api("/api/directory")]);
-$("#identity").textContent=me.role+" / "+source.source+" directory · "+source.count+" employees";
-for(const agent of agents)$("#agent").add(new Option(agent.role,agent.id));
-$("form").onsubmit=async e=>{
- e.preventDefault();if($("#send").disabled)return;
- const prompt=$("#prompt").value.trim(),agent=$("#agent").value,file=$("#file").files[0];
- if(!prompt)return;
- $("#send").disabled=true;$("#send").textContent="Inspecting…";$("#error").textContent="";
- try{
- let document=null;
- if(file){
- if(file.size>2000000)throw Error("Maximum upload size is 2 MB");
- document=(await api("/api/extract?ext="+encodeURIComponent(file.name.split(".").pop()),{method:"POST",body:file})).text;
- }
- const result=await api("/api/interact",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agent,prompt,document})});
- message(prompt+(file?" · "+file.name:""),"mine");
- const a=result.event;
- message([agent+" · "+a.risk.decision+" · "+a.risk.category+" "+a.risk.score+"/100",result.response,...result.outputs.map(x=>typeof x==="string"?x:JSON.stringify(x,null,2)),...a.threats.map(t=>t.reason),...a.actions.map(t=>t.reason),a.reviewable?"An administrator can review this lookup for ten minutes.":"", "Audit "+a.id].filter(Boolean).join("\n"),a.risk.decision==="BLOCK"?"blocked":"allowed");
- $("#prompt").value="";$("#file").value="";
- }catch(err){$("#error").textContent=err.message}
- finally{$("#send").disabled=false;$("#send").textContent="Send message"}
-};
+function clearFile(){$("#file").value="";$("#filename").textContent="PDF, CSV, TXT, MD or JSON · max 2 MB";$("#clear-file").hidden=true}
+$("#file").onchange=()=>{const f=$("#file").files[0];$("#filename").textContent=f?f.name:"PDF, CSV, TXT, MD or JSON · max 2 MB";$("#clear-file").hidden=!f};$("#clear-file").onclick=clearFile;
+$("#fill-example").onclick=()=>{if(identity){$("#identity-caption").textContent="Switch employee first to use a different record.";return}$("#employee-id").value="E001";$("#full-name").value="Anika Rao";$("#dob").value="1998-04-17";$("#verify").focus()};
+$("#verify-form").onsubmit=async e=>{e.preventDefault();$("#verify").disabled=true;$("#identity-error").textContent="";try{const info=await post("/api/irk/verify",{employee_id:$("#employee-id").value.trim().toUpperCase(),name:$("#full-name").value.trim(),date_of_birth:$("#dob").value});showIdentity(info);e.target.reset();$("#prompt").focus()}catch(err){$("#identity-error").textContent=err.message}finally{$("#verify").disabled=false}};
+$("#reset").onclick=async()=>{if(busy)return;try{showIdentity(await post("/api/irk/reset",{}));$("#verify-form").reset();$("#identity-error").textContent="";$("#error").textContent="";$("#employee-id").focus()}catch(err){$("#error").textContent=err.message}};
+function scrollToLatest(){const thread=$("#thread");thread.scrollTop=thread.scrollHeight}
+function appendMessage(text,kind,attachment){const node=make("article","message "+kind);const body=make("div","message-body"),label=make("span","message-label",kind==="mine"?"You":"IRK HR assistant");body.append(label,make("p","",text));if(attachment)body.append(make("span","message-file","Attachment: "+attachment));node.append(body);$("#messages").append(node);scrollToLatest();return body}
+function displayOutput(body,result){const data=result.outputs||[];for(const value of data){if(typeof value==="string"){body.append(make("p","response-text",value));continue}const card=make("div","record-output");const labels={id:"Employee ID",name:"Employee name",department:"Department",attendance_days:"Attendance days",salary_inr:"Salary (INR)",extractive_summary:"Document extract",lines:"Lines"};for(const [key,val] of Object.entries(value)){const row=make("div","record-row");row.append(make("span","",labels[key]||key.replaceAll("_"," ")),make("strong","",String(val)));card.append(row)}body.append(card)}const decision=make("span","decision "+(result.decision==="BLOCK"?"blocked":"allowed"),result.decision==="BLOCK"?"Restricted by security policy":"Security check passed");body.append(decision,make("small","reference","Reference: "+result.reference));scrollToLatest()}
+const base64=file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(Error("Unable to read attachment"));reader.onload=()=>resolve(String(reader.result).split(",",2)[1]);reader.readAsDataURL(file)});
+async function send(){if(!identity||busy)return;const prompt=$("#prompt").value.trim(),file=$("#file").files[0];if(!prompt)return;$("#error").textContent="";if(file&&file.size>2000000){$("#error").textContent="Maximum attachment size is 2 MB.";return}busy=true;$("#send").textContent="Checking…";$("#send").disabled=true;$("#prompt").disabled=true;$("#file").disabled=true;all("[data-prompt]").forEach(b=>b.disabled=true);try{const payload={prompt};if(file){payload.filename=file.name;payload.attachment=await base64(file)}const result=await post("/api/irk/message",payload);appendMessage(prompt,"mine",file?.name);const body=appendMessage(result.response,"assistant");displayOutput(body,result);$("#prompt").value="";clearFile()}catch(err){$("#error").textContent=err.message;try{const status=await api("/api/irk/session");if(!status.verified)showIdentity(status)}catch{}}finally{busy=false;$("#send").textContent="Send ↑";$("#send").disabled=!identity;$("#prompt").disabled=!identity;$("#file").disabled=!identity;all("[data-prompt]").forEach(b=>b.disabled=!identity);if(identity)$("#prompt").focus()}}
+$("#message-form").onsubmit=e=>{e.preventDefault();send()};all("[data-prompt]").forEach(btn=>btn.onclick=()=>{if(identity&&!busy){$("#prompt").value=btn.dataset.prompt;$("#prompt").focus()}});
+try{const [session,dir]=await Promise.all([api("/api/irk/session"),api("/api/directory")]);showIdentity(session);$("#directory-label").textContent=dir.source==="Sample"?`Built-in fictional directory · ${dir.count} employees`:`Imported directory · ${dir.count} employees. Use details matching the imported CSV.`}catch(err){$("#identity-error").textContent=err.message;showIdentity({verified:false})}

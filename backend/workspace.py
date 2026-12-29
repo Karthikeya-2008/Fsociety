@@ -1,5 +1,5 @@
 import csv, io, json, re, uuid, time, threading
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from fastapi import Request, HTTPException
 from pydantic import BaseModel, Field
 from .access import admin
@@ -8,11 +8,11 @@ from .security import inspect, assess
 from .audit import redact
 
 pdf_lock=threading.Lock()
-async def read_bytes(request):
+async def read_bytes(request,limit=2_000_000):
     data=bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
-        if len(data)>2_000_000: raise HTTPException(413,"Maximum file size is 2 MB")
+        if len(data)>limit: raise HTTPException(413,"Request exceeds the size limit")
     return bytes(data)
 
 def extract(data,ext):
@@ -29,11 +29,13 @@ def extract(data,ext):
 
 def parse_records(data):
     rows=csv.DictReader(io.StringIO(data.decode("utf-8-sig"),newline=""))
-    if rows.fieldnames!=["id","name","department","attendance","salary"]: raise ValueError()
+    required=["id","name","department","attendance","salary"]
+    if rows.fieldnames not in (required, required+["date_of_birth"]): raise ValueError()
+    has_dob="date_of_birth" in rows.fieldnames
     records={}
     for row in rows:
         key=row.pop("id")
-        if len(row)!=4 or not re.fullmatch("E[0-9]{3}",key) or key in records: raise ValueError()
+        if len(row)!=(5 if has_dob else 4) or not re.fullmatch("E[0-9]{3}",key) or key in records: raise ValueError()
         for field in ("name","department"):
             value=row[field].strip()
             if not 1<=len(value)<=80 or inspect(value,"document")[0]: raise ValueError()
@@ -41,6 +43,9 @@ def parse_records(data):
         for field,limit in (("attendance",31),("salary",10**9)):
             row[field]=int(row[field])
             if not 0<=row[field]<=limit: raise ValueError()
+        if has_dob:
+            value=row["date_of_birth"]
+            if date.fromisoformat(value).isoformat()!=value or not date(1900,1,1)<=date.fromisoformat(value)<=date.today(): raise ValueError()
         records[key]=row
     if not records: raise ValueError()
     return records
@@ -48,10 +53,18 @@ def parse_records(data):
 class Approval(BaseModel):
     reason:str=Field(min_length=10,max_length=300)
 
+def directory_snapshot(row):
+    if not row: return "sample-irk-v1",EMPLOYEES
+    version,records=row[0],json.loads(row[1])
+    # Upgrade the previous built-in sample, never an imported directory.
+    if version.startswith("sample") and any("date_of_birth" not in r for r in records.values()):
+        return "sample-irk-v1",EMPLOYEES
+    return version,records
+
 def snapshot(audit):
     with audit.connect() as db:
         row=db.execute("SELECT version,records FROM directory WHERE slot=1").fetchone()
-    return (row[0],json.loads(row[1])) if row else ("sample",EMPLOYEES)
+    return directory_snapshot(row)
 
 def register(app,audit):
     with audit.connect() as db:
@@ -71,7 +84,7 @@ def register(app,audit):
         admin(request)
         data=await read_bytes(request)
         try: records=EMPLOYEES if reset else parse_records(data)
-        except Exception: raise HTTPException(422,"Invalid CSV. Use unique E001-style IDs, name, department, attendance (0–31) and nonnegative integer salary.")
+        except Exception: raise HTTPException(422,"Invalid CSV. Use unique E001-style IDs, name, department, attendance (0–31) and nonnegative integer salary; optional final date_of_birth column (YYYY-MM-DD).")
         with audit.connect() as db:
             db.execute("INSERT OR REPLACE INTO directory VALUES (1,?,?)",(("sample-" if reset else "")+str(uuid.uuid4()),json.dumps(records)))
         return {"count":len(records),"source":"Sample" if reset else "Imported"}
@@ -87,7 +100,7 @@ def register(app,audit):
             e=json.loads(row[0])
             age=time.time()-datetime.fromisoformat(e["timestamp"]).timestamp()
             current=db.execute("SELECT version,records FROM directory WHERE slot=1").fetchone()
-            version,records=(current[0],json.loads(current[1])) if current else ("sample",EMPLOYEES)
+            version,records=directory_snapshot(current)
             actions=e["actions"]
             if not (0<=age<=600 and e.get("directory")==version and e.get("reviewable") and
                     e["agent"]=="hr-viewer" and e["risk"]["decision"]=="BLOCK" and not e["threats"]
@@ -102,5 +115,7 @@ def register(app,audit):
                 actor=request.state.user["actor"],prompt="Administrator review of "+original,original=original,
                 justification=redact(body.reason),directory=version,actions=[action],threats=findings,
                 risk=assess(findings,[action]),ml_score=None,latency_ms=round((time.perf_counter()-started)*1000,2))
+            if e.get("tenant"):
+                event.update(tenant=e["tenant"],channel="administrator-review")
             db.execute("INSERT INTO events VALUES (?,?,?,?)",(event["id"],event["timestamp"],event["agent"],json.dumps(event)))
         return {"event":event,"output":output if event["risk"]["decision"]=="ALLOW" else None}

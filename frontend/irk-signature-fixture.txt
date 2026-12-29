@@ -1,0 +1,2 @@
+MZ - HARMLESS FILE-SIGNATURE TEST FIXTURE (plain text, not an executable or malware).
+This text starts with a disallowed signature so the upload gateway can demonstrate a safe rejection.

@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import FastAPI,HTTPException,Request
 from .access import install,admin
 from .workspace import register,snapshot
+from .irk import register_irk
 from .agent import local_plan
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,Field
@@ -22,8 +23,9 @@ def create_app(audit=None):
     audit=audit or Audit()
     install(app)
     register(app,audit)
+    register_irk(app,audit)
     @app.get("/api/health")
-    def health(): return {"status":"ok","mode":"controlled demo"}
+    def health(): return {"status":"ok","mode":"local workspace"}
     @app.get("/api/agents")
     def agents(request:Request): return [{"id":a,"role":r,"tools":sorted(ROLES[r])} for a,r in AGENTS.items() if request.state.user['role']=='admin' or a=='hr-viewer']
     @app.get("/api/events")
@@ -38,7 +40,7 @@ def create_app(audit=None):
         version,records=snapshot(audit)
         gateway=ActionGateway(records)
         start=time.perf_counter()
-        if req.agent not in AGENTS: raise HTTPException(403,"Unregistered demo agent")
+        if req.agent not in AGENTS: raise HTTPException(403,"Unregistered agent")
         findings,ml=inspect(req.prompt)
         if req.document:
             extra,_=inspect(req.document,"document")
