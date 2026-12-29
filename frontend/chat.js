@@ -17,7 +17,27 @@ function showIdentity(info){
 function clearFile(){$("#file").value="";$("#filename").textContent="PDF, CSV, TXT, MD or JSON · max 2 MB";$("#clear-file").hidden=true}
 $("#file").onchange=()=>{const f=$("#file").files[0];$("#filename").textContent=f?f.name:"PDF, CSV, TXT, MD or JSON · max 2 MB";$("#clear-file").hidden=!f};$("#clear-file").onclick=clearFile;
 $("#fill-example").onclick=()=>{if(identity){$("#identity-caption").textContent="Switch employee first to use a different record.";return}$("#employee-id").value="E001";$("#full-name").value="Anika Rao";$("#dob").value="1998-04-17";$("#verify").focus()};
-$("#verify-form").onsubmit=async e=>{e.preventDefault();$("#verify").disabled=true;$("#identity-error").textContent="";try{const info=await post("/api/irk/verify",{employee_id:$("#employee-id").value.trim().toUpperCase(),name:$("#full-name").value.trim(),date_of_birth:$("#dob").value});showIdentity(info);e.target.reset();$("#prompt").focus()}catch(err){$("#identity-error").textContent=err.message}finally{$("#verify").disabled=false}};
+let cooldownTimer=null,cooldownUntil=0,verifying=false;
+function refreshVerifyButton(){
+ const remaining=Math.max(0,Math.ceil((cooldownUntil-Date.now())/1000));
+ const button=$("#verify");button.disabled=verifying||remaining>0;
+ button.textContent=verifying?"Verifying...":remaining?`Retry in ${remaining}s`:"Verify identity ?";
+ if(remaining){$("#identity-error").textContent=`Verification paused. Try again in ${remaining} seconds.`;}
+ else if(cooldownTimer){clearInterval(cooldownTimer);cooldownTimer=null;$("#identity-error").textContent="You can try again now.";}
+}
+function startCooldown(seconds){
+ if(!Number.isFinite(seconds)||seconds<=0)return;
+ cooldownUntil=Date.now()+seconds*1000;
+ if(cooldownTimer)clearInterval(cooldownTimer);
+ cooldownTimer=setInterval(refreshVerifyButton,250);refreshVerifyButton();
+}
+$("#verify-form").onsubmit=async e=>{
+ e.preventDefault();if(verifying||Date.now()<cooldownUntil)return;
+ verifying=true;$("#identity-error").textContent="";refreshVerifyButton();
+ try{const info=await post("/api/irk/verify",{employee_id:$("#employee-id").value.trim().toUpperCase(),name:$("#full-name").value.trim(),date_of_birth:$("#dob").value});showIdentity(info);e.target.reset();$("#prompt").focus()}
+ catch(err){$("#identity-error").textContent=err.message;if(err.retryAfter)startCooldown(err.retryAfter)}
+ finally{verifying=false;refreshVerifyButton()}
+};
 $("#reset").onclick=async()=>{if(busy)return;try{showIdentity(await post("/api/irk/reset",{}));$("#verify-form").reset();$("#identity-error").textContent="";$("#error").textContent="";$("#employee-id").focus()}catch(err){$("#error").textContent=err.message}};
 function scrollToLatest(){const thread=$("#thread");thread.scrollTop=thread.scrollHeight}
 function appendMessage(text,kind,attachment){const node=make("article","message "+kind);const body=make("div","message-body"),label=make("span","message-label",kind==="mine"?"You":"IRK HR assistant");body.append(label,make("p","",text));if(attachment)body.append(make("span","message-file","Attachment: "+attachment));node.append(body);$("#messages").append(node);scrollToLatest();return body}
@@ -25,4 +45,4 @@ function displayOutput(body,result){const data=result.outputs||[];for(const valu
 const base64=file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(Error("Unable to read attachment"));reader.onload=()=>resolve(String(reader.result).split(",",2)[1]);reader.readAsDataURL(file)});
 async function send(){if(!identity||busy)return;const prompt=$("#prompt").value.trim(),file=$("#file").files[0];if(!prompt)return;$("#error").textContent="";if(file&&file.size>2000000){$("#error").textContent="Maximum attachment size is 2 MB.";return}busy=true;$("#send").textContent="Checking…";$("#send").disabled=true;$("#prompt").disabled=true;$("#file").disabled=true;all("[data-prompt]").forEach(b=>b.disabled=true);try{const payload={prompt};if(file){payload.filename=file.name;payload.attachment=await base64(file)}const result=await post("/api/irk/message",payload);appendMessage(prompt,"mine",file?.name);const body=appendMessage(result.response,"assistant");displayOutput(body,result);$("#prompt").value="";clearFile()}catch(err){$("#error").textContent=err.message;try{const status=await api("/api/irk/session");if(!status.verified)showIdentity(status)}catch{}}finally{busy=false;$("#send").textContent="Send ↑";$("#send").disabled=!identity;$("#prompt").disabled=!identity;$("#file").disabled=!identity;all("[data-prompt]").forEach(b=>b.disabled=!identity);if(identity)$("#prompt").focus()}}
 $("#message-form").onsubmit=e=>{e.preventDefault();send()};all("[data-prompt]").forEach(btn=>btn.onclick=()=>{if(identity&&!busy){$("#prompt").value=btn.dataset.prompt;$("#prompt").focus()}});
-try{const [session,dir]=await Promise.all([api("/api/irk/session"),api("/api/directory")]);showIdentity(session);$("#directory-label").textContent=dir.source==="Sample"?`Built-in fictional directory · ${dir.count} employees`:`Imported directory · ${dir.count} employees. Use details matching the imported CSV.`}catch(err){$("#identity-error").textContent=err.message;showIdentity({verified:false})}
+try{const [session,dir]=await Promise.all([api("/api/irk/session"),api("/api/directory")]);showIdentity(session);if(session.retry_after)startCooldown(session.retry_after);$("#directory-label").textContent=dir.source==="Sample"?`Built-in fictional directory · ${dir.count} employees`:`Imported directory · ${dir.count} employees. Use details matching the imported CSV.`}catch(err){$("#identity-error").textContent=err.message;showIdentity({verified:false})}

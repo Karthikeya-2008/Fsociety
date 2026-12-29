@@ -3,6 +3,8 @@ Synthetic identity checks are not production authentication. No prompt or DOB in
 """
 import base64, binascii, re, secrets, time, uuid
 from datetime import date, datetime, timezone
+from math import ceil
+from time import monotonic
 from pathlib import Path
 from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse
@@ -16,6 +18,11 @@ AGENT="hr-viewer"
 TENANT="IRK Solutions"
 FILE_LIMIT=2_000_000
 EXTENSIONS={"pdf","csv","txt","md","json"}
+VERIFY_COOLDOWN=30
+VERIFY_ATTEMPTS=5
+
+def verification_wait(user):
+    return max(0,ceil(user.get("_irk_lock_until",0)-monotonic()))
 
 class Identity(BaseModel):
     employee_id:str=Field(min_length=4,max_length=4,pattern=r"^E[0-9]{3}$")
@@ -91,15 +98,26 @@ def register_irk(app,audit):
     @app.get("/api/irk/session")
     def session(request:Request):
         version,records=snapshot(audit)
-        return identity_view(safe_identity(request,version,records),records)
+        result=identity_view(safe_identity(request,version,records),records)
+        wait=verification_wait(request.state.user)
+        if wait: result["retry_after"]=wait
+        return result
 
     @app.post("/api/irk/verify")
     async def verify(request:Request):
         started=time.perf_counter()
-        request.state.user.pop("_irk",None)
-        now=time.time(); attempts=[t for t in request.state.user.get("_irk_attempts",[]) if now-t<300]
-        if len(attempts)>=5: raise HTTPException(429,"Too many identity checks. Wait five minutes.")
-        attempts.append(now);request.state.user["_irk_attempts"]=attempts
+        user=request.state.user
+        wait=verification_wait(user)
+        if wait:
+            version,_=snapshot(audit)
+            result_event(audit,request,version,started,"IRK employee identity rate limit",
+                [action("verify_employee","identity",False,"Identity verification cooldown active")],[])
+            raise HTTPException(429,"Too many identity checks. Try again in 30 seconds or less.",headers={"Retry-After":str(wait)})
+        user.pop("_irk",None)
+        now=time.time(); tick=monotonic()
+        attempts=[t for t in user.get("_irk_attempts",[]) if tick-t<VERIFY_COOLDOWN]
+        attempts.append(tick);user["_irk_attempts"]=attempts
+        if len(attempts)>=VERIFY_ATTEMPTS: user["_irk_lock_until"]=tick+VERIFY_COOLDOWN
         body=await body_model(request,Identity,4096)
         version,records=snapshot(audit)
         record=records.get(body.employee_id)
@@ -110,9 +128,12 @@ def register_irk(app,audit):
         result_event(audit,request,version,started,"IRK employee identity check",
             [action("verify_employee",body.employee_id if match else "identity",match,
              "Synthetic employee identity matched" if match else "Employee identity did not match",match)],[])
-        if not match: raise HTTPException(403,"Employee details could not be verified. Check the ID, name and birth date.")
+        if not match:
+            wait=verification_wait(user)
+            raise HTTPException(403,"Employee details could not be verified. Check the ID, name and birth date.",headers={"Retry-After":str(wait)} if wait else None)
         request.state.user["_irk"]={"id":body.employee_id,"version":version,"expires":now+1800}
         request.state.user["_irk_attempts"]=[]
+        user.pop("_irk_lock_until",None)
         return identity_view(body.employee_id,records)
 
     @app.post("/api/irk/reset")

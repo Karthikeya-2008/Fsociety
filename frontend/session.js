@@ -2,7 +2,7 @@ export async function api(path,options={}){
  const response=await fetch(path,{...options,headers:{"X-Fsociety":"1",...options.headers}});
  if(response.status===401){location.replace("/login.html");throw Error("Session expired")}
  const data=await response.json();
- if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:"Check the submitted fields.");
+ if(!response.ok){const error=Error(typeof data.detail==="string"?data.detail:"Check the submitted fields.");error.status=response.status;error.retryAfter=Number(response.headers.get("Retry-After"))||0;throw error}
  return data;
 }
 let meRequest;

@@ -107,8 +107,21 @@ def test_imported_identity_rebind_and_legacy_csv(clients):
     assert admin.post("/api/directory?reset=true").status_code==200
     verify(c)
 
-def test_identity_attempt_limit(clients):
-    _,c,_=clients
+def test_identity_attempt_limit(clients,monkeypatch):
+    from backend import irk
+    tick=[100.0]
+    monkeypatch.setattr(irk,"monotonic",lambda:tick[0])
+    admin,c,_=clients
     for i in range(5):
-        assert c.post("/api/irk/verify",json={**IDENTITY,"name":"Wrong name"}).status_code==403
-    assert c.post("/api/irk/verify",json=IDENTITY).status_code==429
+        response=c.post("/api/irk/verify",json={**IDENTITY,"name":"Wrong name"})
+        assert response.status_code==403
+    assert response.headers["retry-after"]=="30"
+    blocked=c.post("/api/irk/verify",json=IDENTITY)
+    assert blocked.status_code==429 and blocked.headers["retry-after"]=="30"
+    assert c.get("/api/irk/session").json()["retry_after"]==30
+    tick[0]+=29
+    assert c.get("/api/irk/session").json()["retry_after"]==1
+    tick[0]+=1
+    assert c.get("/api/irk/session").json()=={"verified":False}
+    verify(c)
+    assert any(e["prompt"]=="IRK employee identity rate limit" for e in admin.get("/api/events").json())
