@@ -12,6 +12,7 @@ IDENTITY={"employee_id":"E001","name":"Anika Rao","date_of_birth":"1998-04-17"}
 @pytest.fixture
 def clients(tmp_path,monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY",raising=False)
+    monkeypatch.delenv("IRK_GEMINI_API_KEY",raising=False)
     app=create_app(Audit(str(tmp_path/"irk.db")))
     return signed_client(app),signed_client(app,"analyst"),TestClient(app)
 
@@ -27,7 +28,7 @@ def ask(client,prompt,filename=None,data=None):
     res=client.post("/api/irk/message",json=body)
     assert res.status_code==200,res.text
     result=res.json()
-    assert set(result)=={"response","outputs","decision","reference"}
+    assert set(result)=={"response","outputs","decision","reference","provider","verification"}
     return result
 
 def event(admin,result):

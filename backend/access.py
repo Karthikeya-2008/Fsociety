@@ -34,7 +34,8 @@ def install(app):
         response.set_cookie(key,value,max_age=ttl,httponly=True,samesite="lax",secure=secure,path="/")
         return response
     def login(request,user,response):
-        sessions.pop(request.cookies.get("fs_session"),None)
+        previous=sessions.pop(request.cookies.get("fs_session"),None)
+        if previous: previous[1].pop("_irk",None)
         token=secrets.token_urlsafe(32)
         sessions[token]=(time.time()+28800,user)
         return cookie(response,"fs_session",token,28800)
@@ -74,7 +75,8 @@ def install(app):
         return login(request,{"role":body.role,"actor":"local-"+body.role,"name":"Administrator" if body.role=="admin" else "SOC analyst","email":None,"picture":None,"provider":"local"},JSONResponse({"ok":True}))
     @app.post("/api/logout")
     async def logout(request:Request):
-        sessions.pop(request.cookies.get("fs_session"),None)
+        previous=sessions.pop(request.cookies.get("fs_session"),None)
+        if previous: previous[1].pop("_irk",None)
         return cookie(JSONResponse({"ok":True}),"fs_session","",0)
     @app.get("/api/me")
     def me(request:Request): return {key:request.state.user.get(key) for key in ("role","actor","name","email","picture","provider")}

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, ValidationError
 from .agent import ActionGateway, local_plan
 from .security import inspect, assess, normalize
 from .workspace import snapshot, read_bytes, extract
+from . import irk_gemini
 
 AGENT="hr-viewer"
 TENANT="IRK Solutions"
@@ -30,12 +31,14 @@ async def body_model(request,model,limit):
     try: return model.model_validate_json(await read_bytes(request,limit=limit))
     except ValidationError: raise HTTPException(422,"Check the submitted fields and file size")
 
-def result_event(audit,request,version,started,label,actions,findings,ml=None,attachment=False,reviewable=False):
+def result_event(audit,request,version,started,label,actions,findings,ml=None,attachment=False,reviewable=False,provider=None,checks=None):
     risk=assess(findings,actions,audit.recent_denials(AGENT)>=2)
     event=dict(id=str(uuid.uuid4()),timestamp=datetime.now(timezone.utc).isoformat(),agent=AGENT,
         tenant=TENANT,channel="employee-portal",actor=request.state.user["actor"],directory=version,
         prompt=label,actions=actions,threats=findings,risk=risk,ml_score=ml,
         latency_ms=round((time.perf_counter()-started)*1000,2),attachment=attachment,reviewable=reviewable)
+    if provider is not None: event["provider"]=provider
+    if checks is not None: event["verification"]=checks
     audit.append(event)
     return event
 
@@ -121,7 +124,12 @@ def register_irk(app,audit):
     async def message(request:Request):
         started=time.perf_counter(); version,records=snapshot(audit)
         key=safe_identity(request,version,records)
-        if key is None: raise HTTPException(403,"Verify your employee identity again before sending a request.")
+        if key is None:
+            result_event(audit,request,version,started,"IRK HR request: identity required",
+                [action("employee_scope","identity",False,"Employee identity missing or expired")],[],
+                provider={"engine":"local","status":"not_called"},
+                checks={"identity":"blocked","input":"skipped","attachment":"skipped","authorization":"skipped","gemini":"skipped","output":"skipped","release":"blocked"})
+            raise HTTPException(403,"Verify your employee identity again before sending a request.")
         body=await body_model(request,Message,2_800_000)
         current_version,current_records=snapshot(audit)
         if current_version!=version or safe_identity(request,current_version,current_records)!=key:
@@ -131,19 +139,24 @@ def register_irk(app,audit):
         if not prompt: raise HTTPException(422,"Enter a question")
         attachment=body.filename is not None or body.attachment is not None
         findings,ml=inspect(prompt); document=None; actions=[]; outputs=[]; reviewable=False
+        checks={"identity":"passed","input":"blocked" if findings else "passed","attachment":"skipped","authorization":"skipped","gemini":"skipped","output":"skipped","release":"skipped"}
+        provider={"engine":"local","status":"not_called"}
         if attachment and not findings:
             try:
                 if not body.filename or not body.attachment: raise ValueError("Incomplete attachment")
                 document=attachment_text(body.filename,body.attachment)
                 extra,_=inspect(document,"document");findings+=extra
+                checks["attachment"]="blocked" if extra else "passed"
             except ValueError as exc:
                 findings.append({"kind":"unsafe_attachment","source":"document","reason":str(exc)})
+                checks["attachment"]="blocked"
         label="IRK HR request";response="I can help with your profile, attendance, company policies or a document summary."
         if findings:
             label="IRK HR request: rejected input or attachment"
             response="Your request was stopped by the security gateway. No employee data was released."
         elif target_ids(prompt,records)-{key}:
             label="IRK HR request: cross-employee access"
+            checks["authorization"]="blocked"
             actions.append(action("employee_scope","outside verified identity",False,"Employee portal is restricted to the verified employee"))
             response="You can only access your own verified employee record. Contact People Operations for other requests."
         else:
@@ -174,7 +187,73 @@ def register_irk(app,audit):
             except Exception:
                 findings.append({"kind":"planner_failure","source":"system","reason":"Planner or dispatcher failed; stopped closed"})
                 response="The request could not be completed safely."
-        event=result_event(audit,request,version,started,label,actions,findings,ml,attachment,reviewable)
+        # All local filters/permissions run first. A denied prompt, file or tool request never reaches Gemini.
+        denied=any(not a["allowed"] for a in actions)
+        if checks["authorization"]=="skipped" and not findings:
+            checks["authorization"]="blocked" if denied else "passed"
+        if any(t["source"]=="tool_output" for t in findings):
+            checks["authorization"]="passed" if not denied else "blocked"
+            checks["output"]="blocked"
+        if not findings and not denied:
+            key_config,model=irk_gemini.config()
+            if key_config:
+                provider={"engine":"gemini","status":"requested","model":model}
+                # Known local results never go to the model; it receives only the redacted question
+                # and a fixed intent. An uploaded document is not shared with Google at all.
+                forced="document_summary" if attachment and outputs and not actions else "local_result" if actions or outputs else None
+                question="Employee requested help with an attached document." if attachment else irk_gemini.sanitized_question(prompt,records)
+                try:
+                    generated=await irk_gemini.generate(question,forced)
+                    if generated.intent not in ([forced] if forced else irk_gemini.INTENTS):
+                        raise irk_gemini.ProviderRejected("Unapproved intent")
+                    provider.update(generated.usage)
+                    extra=irk_gemini.output_findings(generated.reply,records)
+                    if extra:
+                        findings+=extra;checks["gemini"]="passed";checks["output"]="blocked"
+                        provider["status"]="quarantined"
+                        response="The generated reply did not pass Fsociety's output checks. No data was released."
+                    else:
+                        # Gemini can suggest an intent only for a previously unrecognized request.
+                        # Map enum to local tools with fixed verified ID and no model-controlled resources.
+                        checks["gemini"]="passed"
+                        tool={"profile":"search_employee","attendance":"read_attendance","handbook":"retrieve_document","salary":"read_salary","identity_detail":"read_identity_detail","delete":"delete_employee"}.get(generated.intent) if forced is None else None
+                        if tool:
+                            call={"tool":tool,"resource":"handbook" if tool=="retrieve_document" else key}
+                            a,out,extra=ActionGateway({key:records[key]}).execute(AGENT,call)
+                            actions.append(a);findings+=extra
+                            label="IRK HR request: "+tool.replace("_"," ")
+                            if out is not None: outputs.append(out)
+                            checks["authorization"]="passed" if a["allowed"] else "blocked"
+                            reviewable=bool(not findings and not attachment and tool=="read_salary" and not a["allowed"])
+                        denied=any(not a["allowed"] for a in actions)
+                        if findings or denied:
+                            provider["status"]="quarantined" if findings else "denied_action"
+                            checks["output"]="blocked" if findings else "skipped"
+                            response="This request is restricted. Please contact People Operations."
+                        else:
+                            response=generated.reply;provider["status"]="verified";checks["output"]="passed"
+                except irk_gemini.ProviderUnavailable as exc:
+                    provider={"engine":"local","status":"unavailable","model":model,"reason":str(exc)}
+                    checks["gemini"]="unavailable";checks["output"]="passed"
+                except irk_gemini.ProviderRejected:
+                    provider["status"]="quarantined";checks["gemini"]="blocked";checks["output"]="blocked"
+                    findings.append({"kind":"model_output_invalid","source":"model_output","reason":"Gemini response failed structural or safety validation"})
+                    response="The generated reply did not pass Fsociety's output checks. No data was released."
+                except Exception:
+                    provider["status"]="quarantined";checks["gemini"]="blocked";checks["output"]="blocked"
+                    findings.append({"kind":"model_gateway_failure","source":"system","reason":"Model verification stopped safely"})
+                    response="The request could not be completed safely."
+            else:
+                provider["status"]="not_configured";checks["gemini"]="not_configured";checks["output"]="passed"
+        # Recheck the identity/directory after the asynchronous provider call, before audit and release.
+        final_version,final_records=snapshot(audit)
+        if final_version!=version or safe_identity(request,final_version,final_records)!=key:
+            actions.append(action("employee_scope","identity",False,"Verified employee identity or directory changed"))
+            checks["identity"]="blocked";checks["authorization"]="blocked";reviewable=False
+            response="Employee identity or directory changed. Verify again before continuing."
+        blocked=bool(findings or any(not a["allowed"] for a in actions))
+        checks["release"]="blocked" if blocked else "passed"
+        event=result_event(audit,request,version,started,label,actions,findings,ml,attachment,reviewable,provider,checks)
         if event["risk"]["decision"]=="BLOCK": outputs=[]
-        # The employee receives the result, not the SOC's internal audit details.
-        return {"response":response,"outputs":outputs,"decision":event["risk"]["decision"],"reference":event["id"]}
+        # The employee receives the verified result and high-level provider status, not the SOC audit internals.
+        return {"response":response,"outputs":outputs,"decision":event["risk"]["decision"],"reference":event["id"],"provider":provider,"verification":checks}
