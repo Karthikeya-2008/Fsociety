@@ -16,6 +16,10 @@ def test_auth(clients):
     assert guest.get("/api/events").status_code==401
     assert guest.get("/").url.path=="/login.html"
     assert admin.get("/").status_code==200
+    profile=admin.get("/api/me").json()
+    assert profile["provider"]=="local" and profile["name"]=="Administrator" and profile["email"] is None
+    assert guest.get("/api/me").status_code==401
+    assert analyst.get("/api/me").json()["name"]=="SOC analyst"
     assert analyst.get("/chat.html").status_code==200
     assert analyst.post("/api/interact",json={"prompt":"salary E001","agent":"hr-admin"}).status_code==403
     assert analyst.post("/api/directory",content=b"fake").status_code==403
@@ -89,12 +93,31 @@ def test_mock_google(tmp_path,monkeypatch):
     async def exchange(self,url,**kwargs):
         assert kwargs["code_verifier"] and kwargs["code"]=="test-code"
     async def profile(self,url):
-        return httpx.Response(200,request=httpx.Request("GET",url),json={"sub":"123","email_verified":True,"email":"demo@example.invalid"})
+        return httpx.Response(200,request=httpx.Request("GET",url),json={"sub":"123","email_verified":True,"email":"demo@example.invalid","name":"Test Account","picture":"https://lh3.googleusercontent.com/a/example"})
     monkeypatch.setattr(AsyncOAuth2Client,"fetch_token",exchange)
     monkeypatch.setattr(AsyncOAuth2Client,"get",profile)
     client=TestClient(create_app(Audit(str(tmp_path/"google.db"))))
     url=client.get("/auth/google",follow_redirects=False).headers["location"]
-    callback="/auth/callback?code=test-code&state="+parse_qs(urlsplit(url).query)["state"][0]
+    query=parse_qs(urlsplit(url).query)
+    assert set(query["scope"][0].split())=={"openid","email","profile"}
+    callback="/auth/callback?code=test-code&state="+query["state"][0]
     assert client.get(callback).status_code==200
-    assert client.get("/api/me").json()["role"]=="admin"
+    assert client.get("/api/me").json()=={"role":"admin","actor":"google-123","name":"Test Account","email":"demo@example.invalid","picture":"https://lh3.googleusercontent.com/a/example","provider":"google"}
     assert client.get(callback).status_code==403
+
+@pytest.mark.parametrize("url",[None,"http://lh3.googleusercontent.com/a","https://googleusercontent.com.evil.invalid/a","https://evil.invalid/a","javascript:alert(1)","https://a@googleusercontent.com/a","https://googleusercontent.com:444/a"])
+def test_reject_untrusted_avatar(url):
+    from backend.access import google_picture
+    assert google_picture(url) is None
+
+def test_profile_ui_assets(clients):
+    admin,_,guest=clients
+    for path in ("/","/chat.html","/workspace.html"):
+        html=admin.get(path).text
+        assert 'id="account"' in html and 'account.css' in html
+        assert 'Secure AI. Accountable actions.' in html
+    html=admin.get('/').text
+    assert 'demo-toggle' not in html and 'id="intro"' not in html
+    assert 'demoPanel' not in admin.get('/app.js').text
+    assert admin.get('/account.css').status_code==200
+    assert guest.get('/api/me').status_code==401

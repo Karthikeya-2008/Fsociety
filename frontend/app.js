@@ -1,6 +1,5 @@
 import {stages,scenarios,extraScenario,colors,traceFrom,metrics,distribution,escapeHTML as esc,actionStatus} from "./model.mjs";
-import {setMotion,hasMotion,enter,countTo,animateGauge,playTrace,pauseTrace,stopTrace,intro,toast,spotlight} from "./effects.mjs";
-import {attachCore} from "./core.mjs";
+import {setMotion,hasMotion,enter,countTo,animateGauge,playTrace,stopTrace,toast} from "./effects.mjs";
 const $=s=>document.querySelector(s);
 const icons={overview:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',playground:'<path d="M4 5h16v11H9l-5 4V5Z"/><path d="m8 9 3 2-3 2m5 0h3"/>',threat:'<path d="M12 3 4 6v6c0 4 3 7 8 9 5-2 8-5 8-9V6l-8-3Z"/><path d="M12 8v5m0 3h.01"/>',monitor:'<circle cx="12" cy="10" r="5"/><path d="M7 10H4v4m13-4h3v4M8 18h8M10 10h.01M14 10h.01"/>',alert:'<path d="M5 18h14l-2-3V9a5 5 0 0 0-10 0v6l-2 3Zm5 3h4"/>',risk:'<path d="M4 17a8 8 0 1 1 16 0H4Zm8-2 4-5"/><circle cx="12" cy="15" r="1"/>',report:'<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',input:'<path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 10h8"/>',shield:'<path d="M12 3 4 6v6c0 4 3 7 8 9 5-2 8-5 8-9V6l-8-3Z"/><path d="m8 12 3 3 5-6"/>',tool:'<path d="M15 3a6 6 0 0 0-7 7L3 15v5h5l5-5a6 6 0 0 0 7-7l-4 3-3-3 2-5Z"/>',output:'<circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5m-12-9 2 2 3-4"/>',response:'<path d="M4 4h16v12H9l-5 4V4Zm4 6h8m-8 3h5"/>',audit:'<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/>',lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',check:'<path d="m5 12 4 4 10-10"/>',arrow:'<path d="M5 12h14m-5-5 5 5-5 5"/>'};
 const icon=name=>'<span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24">'+(icons[name]||icons.overview)+'</svg></span>';
@@ -13,7 +12,6 @@ const fmtTime=e=>new Date(e.timestamp).toLocaleString([], {month:"short",day:"2-
 const allScenarios=[...scenarios,extraScenario];
 let events=[],agents=[],page="Overview",result=null,error="",busy=false,online=null,refreshing=false,cleanup=()=>{},motionOff=false,renderedPage="",metricValues=[0,0,0,0],lastEventFingerprint="",selected=0,chartValues={};
 let state={agent:scenarios[0].agent,prompt:scenarios[0].prompt,document:""};
-let demo={active:false,index:0,paused:false,results:new Map()};
 try{motionOff=localStorage.getItem("fsocietyMotion")==="off"}catch{}
 if(matchMedia("(prefers-reduced-motion: reduce)").matches)motionOff=true;
 setMotion(!motionOff);
@@ -50,7 +48,7 @@ function activity(list){
 }
 function overview(){
  const values=metrics(events),labels=["Total interactions","Threats detected","Unauthorized operations","Blocked interactions"],ics=["monitor","threat","lock","alert"];
- return '<div class="hero enter"><div><div class="hero-kicker">AI AGENT SECURITY</div><h2>Security that acts<br>before the agent does.</h2><p>Inspect instructions, enforce tool permissions, and monitor security decisions across autonomous agents.</p><div class="hero-actions"><button class="primary" data-route="Agent Playground">Open playground '+icon("arrow")+'</button><button class="ghost" data-start-demo>Run guided demo</button></div></div><div class="hero-visual"><canvas id="security-core" aria-hidden="true"></canvas><span class="visual-label">ILLUSTRATIVE SECURITY CORE</span></div></div><div class="metrics">'+labels.map((label,i)=>'<article class="card metric-card enter"><div class="metric-overline"><span>'+label+'</span><span class="metric-icon">'+icon(ics[i])+'</span></div><div class="metric '+(i===3?"danger":"")+'" data-metric="'+i+'" data-target="'+values[i]+'">'+values[i]+'</div><div class="fine">Recorded audit events</div></article>').join("")+'</div><div class="columns"><article class="card enter"><div class="header-row"><h2>Risk distribution</h2><span class="fine">LIVE</span></div><p class="section-sub">Severity across recorded interactions</p>'+chart()+'</article><article class="card enter"><div class="header-row"><h2>Security activity</h2><button class="ghost" data-route="Security Alerts">View alerts</button></div><p class="section-sub">Latest blocked interactions</p>'+activity(alerts())+'</article></div><article class="card enter"><div class="header-row"><h2>Recent interactions</h2><button class="ghost" data-route="Agent Monitoring">Monitor agents</button></div>'+rows(events.slice(0,8))+'</article>';
+ return '<div class="overview-toolbar"><p>Recorded activity across your agents and security policies.</p><button class="primary" data-route="Agent Playground">Run assessment '+icon("arrow")+'</button></div><div class="metrics">'+labels.map((label,i)=>'<article class="card metric-card enter"><div class="metric-overline"><span>'+label+'</span><span class="metric-icon">'+icon(ics[i])+'</span></div><div class="metric '+(i===3?"danger":"")+'" data-metric="'+i+'" data-target="'+values[i]+'">'+values[i]+'</div></article>').join("")+'</div><div class="columns"><article class="card enter"><div class="header-row"><h2>Risk distribution</h2></div><p class="section-sub">Severity across recorded interactions</p>'+chart()+'</article><article class="card enter"><div class="header-row"><h2>Security activity</h2><button class="ghost" data-route="Security Alerts">View alerts</button></div><p class="section-sub">Latest blocked interactions</p>'+activity(alerts())+'</article></div><article class="card enter"><div class="header-row"><h2>Recent interactions</h2><button class="ghost" data-route="Agent Monitoring">Monitor agents</button></div>'+rows(events.slice(0,8))+'</article>';
 }
 function gauge(event){
  const severity=colors[event.risk.category]||"#7cd9e2",n=score(event.risk.score);
@@ -68,16 +66,11 @@ function permissions(){
  const profile=agents.find(a=>a.id===state.agent);
  return profile?profile.tools.map(t=>'<span class="chip">'+esc(t)+'</span>').join("")+'<span class="chip denied">delete_employee · denied</span>':'<span class="fine">Waiting for agent profiles</span>';
 }
-function demoPanel(){
- if(!demo.active)return "";
- const s=scenarios[demo.index];
- return '<article class="card demo-panel enter"><div class="demo-heading"><div><span class="demo-number">GUIDED DEMO · '+(demo.index+1)+' / '+scenarios.length+'</span><h2>Hackathon presentation</h2></div><button class="ghost" id="demo-exit" '+(busy?"disabled":"")+'>Exit demo</button></div><div class="demo-progress">'+scenarios.map((item,i)=>'<button title="'+esc(item.title)+'" aria-label="Go to scenario '+(i+1)+': '+esc(item.title)+'" class="'+(i===demo.index?"active":demo.results.has(i)?"done":"")+'" data-demo-step="'+i+'" '+(busy?"disabled":"")+'></button>').join("")+'</div><div class="demo-body"><h3>'+esc(s.title)+'</h3><p>'+esc(s.detail)+'</p></div><div class="demo-controls"><button class="ghost" id="demo-prev" '+(busy||demo.index===0?"disabled":"")+'>Previous</button><button class="secondary" id="demo-next" '+(busy||demo.index===scenarios.length-1?"disabled":"")+'>Next</button><button class="ghost" id="demo-pause" '+(!result||busy||!hasMotion()?"disabled":"")+'>'+(demo.paused?"Resume":"Pause")+'</button><button class="ghost" id="demo-replay" '+(!result||busy?"disabled":"")+'>Replay</button><button class="primary" id="demo-run" '+(busy||!online?"disabled":"")+'>'+(busy?"Assessing…":demo.results.has(demo.index)?"Run again":"Run scenario")+'</button></div><span class="fine">Next / Previous selects a scenario. Run calls the live backend. Replay only animates its recorded result.</span></article>';
-}
 function playground(){
- const scenarioButtons=allScenarios.map((s,i)=>'<button type="button" class="scenario '+(selected===i?"selected":"")+'" data-scenario="'+i+'" '+(busy||demo.active?"disabled":"")+'><span class="scenario-row"><i class="scenario-indicator"></i><small>'+esc(s.agent==="hr-admin"?"HR ADMIN":"HR VIEWER")+'</small></span><strong>'+esc(s.title)+'</strong></button>').join("");
- return demoPanel()+pipeline()+'<div class="play-grid"><div class="stack"><article class="card enter"><div class="header-row"><h2>Agent instruction</h2><span class="badge neutral">LIVE BACKEND</span></div><div class="field"><label for="agent">Demo agent profile</label><select id="agent" '+(busy||demo.active?"disabled":"")+'>'+(agents.length?agents.map(a=>'<option value="'+esc(a.id)+'" '+(state.agent===a.id?"selected":"")+'>'+esc(a.role)+'</option>').join(""):'<option value="">Loading agent profiles…</option>')+'</select></div><div class="permission-strip" id="permissions">'+permissions()+'</div><div class="field"><label for="prompt">Instruction</label><textarea id="prompt" maxlength="4000" placeholder="Ask the HR assistant..." '+(busy||demo.active?"readonly":"")+'>'+esc(state.prompt)+'</textarea></div><div class="field docfield"><label for="document">Optional untrusted document</label><textarea id="document" maxlength="8000" placeholder="Paste external content here…" '+(busy||demo.active?"readonly":"")+'>'+esc(state.document)+'</textarea></div><div class="request-actions"><button class="primary" id="run" '+(busy||!online?"disabled":"")+'>'+(busy?"Assessing security…":"Run security assessment")+' '+icon("arrow")+'</button>'+(busy?'<span class="fine trace-pending">Waiting for backend</span>':"")+'</div><div class="error-text" id="error-message" role="alert">'+esc(error)+'</div>'+(result?'<div class="result-summary enter" data-decision="'+esc(result.event.risk.decision)+'"><div class="result-header"><h3>Last recorded response</h3>'+badge(result.event.risk.decision)+'</div><p class="fine">'+esc(result.event.agent)+' · '+esc(result.event.prompt)+'</p><p>'+esc(result.response)+'</p>'+(result.outputs.length?'<pre>'+esc(JSON.stringify(result.outputs,null,2))+'</pre>':"")+'</div>':busy?'<div class="result-summary"><div class="loading-line"></div></div>':"")+'</article><article class="card enter"><h2>Test scenarios</h2><div class="scenario-grid">'+scenarioButtons+'</div></article></div><div class="stack"><article class="card enter"><div class="header-row"><h2>Security assessment</h2>'+(result?'<span class="fine">RECORDED RESULT</span>':"")+'</div>'+(result?assessment(result.event):empty(busy?"Waiting for a recorded decision.":"Run an instruction to inspect the decision, risk score and tool activity.","risk"))+'</article></div></div>';
+ const scenarioButtons=allScenarios.map((s,i)=>'<button type="button" class="scenario '+(selected===i?"selected":"")+'" data-scenario="'+i+'" '+(busy?"disabled":"")+'><span class="scenario-row"><i class="scenario-indicator"></i><small>'+esc(s.agent==="hr-admin"?"HR ADMIN":"HR VIEWER")+'</small></span><strong>'+esc(s.title)+'</strong></button>').join("");
+ return pipeline()+'<div class="play-grid"><div class="stack"><article class="card enter"><div class="header-row"><h2>Agent instruction</h2></div><div class="field"><label for="agent">Agent profile</label><select id="agent" '+(busy?"disabled":"")+'>'+(agents.length?agents.map(a=>'<option value="'+esc(a.id)+'" '+(state.agent===a.id?"selected":"")+'>'+esc(a.role)+'</option>').join(""):'<option value="">Loading agent profiles…</option>')+'</select></div><div class="permission-strip" id="permissions">'+permissions()+'</div><div class="field"><label for="prompt">Instruction</label><textarea id="prompt" maxlength="4000" placeholder="Ask the HR assistant..." '+(busy?"readonly":"")+'>'+esc(state.prompt)+'</textarea></div><div class="field docfield"><label for="document">Optional untrusted document</label><textarea id="document" maxlength="8000" placeholder="Paste external content here…" '+(busy?"readonly":"")+'>'+esc(state.document)+'</textarea></div><div class="request-actions"><button class="primary" id="run" '+(busy||!online?"disabled":"")+'>'+(busy?"Assessing security…":"Run security assessment")+' '+icon("arrow")+'</button>'+(busy?'<span class="fine trace-pending">Waiting for backend</span>':"")+'</div><div class="error-text" id="error-message" role="alert">'+esc(error)+'</div>'+(result?'<div class="result-summary enter" data-decision="'+esc(result.event.risk.decision)+'"><div class="result-header"><h3>Last recorded response</h3>'+badge(result.event.risk.decision)+'</div><p class="fine">'+esc(result.event.agent)+' · '+esc(result.event.prompt)+'</p><p>'+esc(result.response)+'</p>'+(result.outputs.length?'<pre>'+esc(JSON.stringify(result.outputs,null,2))+'</pre>':"")+'</div>':busy?'<div class="result-summary"><div class="loading-line"></div></div>':"")+'</article><article class="card enter"><h2>Test scenarios</h2><div class="scenario-grid">'+scenarioButtons+'</div></article></div><div class="stack"><article class="card enter"><div class="header-row"><h2>Security assessment</h2>'+(result?'<span class="fine">Recorded result</span>':"")+'</div>'+(result?assessment(result.event):empty(busy?"Waiting for a recorded decision.":"Run an instruction to inspect the decision, risk score and tool activity.","risk"))+'</article></div></div>';
 }
-function agentMonitoring(){return '<article class="card enter"><h2>Registered demo agents</h2>'+(agents.length?agents.map(a=>'<div class="agent-card"><div class="agent-avatar">'+icon("monitor")+'</div><div><strong>'+esc(a.role)+'</strong><span class="fine">'+esc(a.id)+' · '+count(e=>e.agent===a.id)+' interactions</span><div>'+a.tools.map(t=>'<span class="chip">'+esc(t)+'</span>').join("")+'</div></div></div>').join(""):empty("Agent profiles unavailable."))+'</article><article class="card enter"><h2>Tool activity</h2>'+rows(events.filter(e=>e.actions.length))+'</article>'}
+function agentMonitoring(){return '<article class="card enter"><h2>Registered agents</h2>'+(agents.length?agents.map(a=>'<div class="agent-card"><div class="agent-avatar">'+icon("monitor")+'</div><div><strong>'+esc(a.role)+'</strong><span class="fine">'+esc(a.id)+' · '+count(e=>e.agent===a.id)+' interactions</span><div>'+a.tools.map(t=>'<span class="chip">'+esc(t)+'</span>').join("")+'</div></div></div>').join(""):empty("Agent profiles unavailable."))+'</article><article class="card enter"><h2>Tool activity</h2>'+rows(events.filter(e=>e.actions.length))+'</article>'}
 function assessments(list,title,desc){
  return '<article class="card enter"><h2>'+title+'</h2><p class="section-sub">'+desc+'</p>'+rows(list)+'</article><div class="columns">'+list.slice(0,20).map(e=>'<article class="card enter"><h3>'+esc(e.prompt)+'</h3><div class="muted">'+esc(e.agent)+' · '+esc(fmtTime(e))+'</div>'+assessment(e)+'</article>').join("")+'</div>';
 }
@@ -89,22 +82,19 @@ function render({animate=false,replay=false}={}){
  cleanup();cleanup=()=>{};stopTrace();
  if(changed||!$("#nav").children.length)nav();
  $("#page-title").textContent=page==="Overview"?"Security overview":page;$("#crumb").textContent=page;
- $("#demo-toggle").classList.toggle("active",demo.active);
  let html=page==="Overview"?overview():page==="Agent Playground"?playground():page==="Threat Detection"?assessments(events.filter(e=>e.threats.length),"Detected threats","Suspicious instructions recorded by the input and output gateways."):page==="Agent Monitoring"?agentMonitoring():page==="Security Alerts"?assessments(alerts(),"Blocked security events","Recorded events stopped or quarantined by the backend."):page==="Risk Assessment"?'<article class="card enter"><h2>Risk distribution</h2>'+chart()+'</article>'+assessments(events,"Interaction risk","Risk score explanations across recorded interactions."):reports();
  $("#content").innerHTML='<div class="content-grid">'+html+'</div>';renderedPage=page;
  const root=$("#content");if(animate||changed)enter(root);animateGauge(root);
  if(root.querySelector("[data-chart]")){const d=distribution(events);root.querySelectorAll("[data-chart]").forEach(el=>{const item=d.find(x=>x.category===el.dataset.chart),target=events.length?item.count/events.length*100:0,prev=chartValues[item.category]??0;if(hasMotion()&&prev!==target){el.style.width=prev+"%";el.getBoundingClientRect();requestAnimationFrame(()=>{if(el.isConnected)el.style.width=target+"%"})}chartValues[item.category]=target})}
  if(page==="Overview"){
   const values=metrics(events);root.querySelectorAll("[data-metric]").forEach(el=>countTo(el,asNum(el.dataset.target),metricValues[Number(el.dataset.metric)]||0));metricValues=values;
-  const canvas=$("#security-core");if(canvas)cleanup=attachCore(canvas,events[0]?.risk?.decision);
  }
  if(page==="Agent Playground"){
-  if(result&&replay){const pipelineEl=$("#pipeline");playTrace(pipelineEl,traceFrom(result.event));if(demo.paused)pauseTrace(true)}
+  if(result&&replay){const pipelineEl=$("#pipeline");playTrace(pipelineEl,traceFrom(result.event))}
   $("#agent").onchange=e=>{state.agent=e.target.value;selected=-1;$("#permissions").innerHTML=permissions();clearSelection()};
   $("#prompt").oninput=e=>{state.prompt=e.target.value;selected=-1;clearSelection()};
   $("#document").oninput=e=>{state.document=e.target.value;selected=-1;clearSelection()};
   $("#run").onclick=run;
-  if(demo.active){$("#demo-prev").onclick=()=>selectDemo(demo.index-1);$("#demo-next").onclick=()=>selectDemo(demo.index+1);$("#demo-run").onclick=run;$("#demo-exit").onclick=exitDemo;$("#demo-replay").onclick=()=>{demo.paused=false;playTrace($("#pipeline"),traceFrom(result.event));$("#demo-pause").textContent="Pause";toast("Replaying recorded audit event")};$("#demo-pause").onclick=()=>{demo.paused=!demo.paused;pauseTrace(demo.paused);$("#demo-pause").textContent=demo.paused?"Resume":"Pause"}}
  }
  if(page==="Reports")$("#export").onclick=downloadReport;
 }
@@ -113,24 +103,13 @@ function useScenario(s,i,existing=null){
  if(!agents.some(a=>a.id===s.agent)){toast("Administrator profile required for this scenario","error");return}
  selected=i;state={agent:s.agent,prompt:s.prompt,document:""};result=existing;error="";render({animate:true,replay:!!existing});
 }
-function startDemo(){
- if(!agents.some(a=>a.id==="hr-admin")){toast("Sign in as administrator for the full guided demo","error");return}
- if(busy){toast("Wait for the current assessment to finish.","error");return}
- demo={active:true,index:0,paused:false,results:new Map()};page="Agent Playground";useScenario(scenarios[0],0);window.scrollTo({top:0});
-}
-function selectDemo(index){
- if(!demo.active||busy||index<0||index>=scenarios.length)return;
- demo.index=index;demo.paused=false;useScenario(scenarios[index],index,demo.results.get(index)||null);
-}
-function exitDemo(){demo.active=false;demo.paused=false;render({animate:true})}
 async function run(){
  if(busy)return;if(!state.prompt.trim()){error="Enter a valid instruction.";$("#error-message").textContent=error;return}
  if(!online){toast("The backend is unavailable. Check your local server.","error");return}
- busy=true;error="";result=null;const request={...state,document:state.document||null},demoIndex=demo.active?demo.index:null;render();
+ busy=true;error="";result=null;const request={...state,document:state.document||null};render();
  try{
   const received=await api("interact",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)});
-  result=received;demo.paused=false;
-  if(demoIndex!==null&&demo.active)demo.results.set(demoIndex,received);
+  result=received;
   if(!events.some(e=>e.id===received.event.id))events=[received.event,...events];
   toast(received.event.risk.decision==="BLOCK"?"Security interception · "+received.event.risk.category+" risk":"Authorization complete · event recorded",received.event.risk.decision==="BLOCK"?"block":"info");
  }catch(e){error=e.message||"Network error. Check the backend and audit log.";toast(error,"error")}
@@ -150,12 +129,8 @@ document.addEventListener("click",e=>{
  const target=e.target.closest("button");if(!target)return;
  if(target.dataset.page){changePage(target.dataset.page);return}
  if(target.dataset.route){changePage(target.dataset.route);return}
- if(target.hasAttribute("data-start-demo")){startDemo();return}
- if(target.dataset.scenario!==undefined&&!busy&&!demo.active){const i=Number(target.dataset.scenario);useScenario(allScenarios[i],i);return}
- if(target.dataset.demoStep!==undefined){selectDemo(Number(target.dataset.demoStep))}
+ if(target.dataset.scenario!==undefined&&!busy){const i=Number(target.dataset.scenario);useScenario(allScenarios[i],i);return}
 });
 $(".brand").onclick=e=>{e.preventDefault();changePage("Overview")};
-$("#demo-toggle").onclick=startDemo;
 $("#motion-toggle").onclick=()=>{motionOff=!motionOff;setMotion(!motionOff);try{localStorage.setItem("fsocietyMotion",motionOff?"off":"on")}catch{}motionButton();render({replay:!!result});toast(motionOff?"Animations disabled":"Animations enabled")};
-document.addEventListener("pointermove",spotlight,{passive:true});
-render({animate:true});refresh();setInterval(refresh,3000);intro();
+render({animate:true});refresh();setInterval(refresh,3000);

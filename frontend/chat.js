@@ -1,9 +1,9 @@
-import {api} from "./session.js";
+import {api,getMe} from "./session.js";
 const $=s=>document.querySelector(s);
 function message(text,kind=""){
  const node=document.createElement("article");node.textContent=text;node.className=kind;$("#thread").append(node);node.scrollIntoView({block:"nearest"});
 }
-const [me,agents,source]=await Promise.all(["/api/me","/api/agents","/api/directory"].map(p=>api(p)));
+const [me,agents,source]=await Promise.all([getMe(),api("/api/agents"),api("/api/directory")]);
 $("#identity").textContent=me.role+" / "+source.source+" directory · "+source.count+" employees";
 for(const agent of agents)$("#agent").add(new Option(agent.role,agent.id));
 $("form").onsubmit=async e=>{

@@ -1,5 +1,5 @@
-import {api} from "./session.js";
-const $=s=>document.querySelector(s),me=await api("/api/me");
+import {api,getMe} from "./session.js";
+const $=s=>document.querySelector(s),me=await getMe();
 $("#identity").textContent=me.role+" / HR operations";
 const admin=me.role==="admin";
 $("#admin").hidden=!admin;
