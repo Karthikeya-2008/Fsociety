@@ -28,12 +28,25 @@ The planner has no tool execution interface or employee records. Its proposed ca
 - Both demo profiles can retrieve the two simulated documents.
 - No direct tool API or SQL execution endpoint.
 
-The dashboard provides overview, playground, threats, agents, alerts, risk explanations, report download and three-second polling. Try scenario buttons. A blocked compromised document has a permitted retrieval execution, but its output is quarantined and never returned.
+The dashboard provides overview, playground, threats, agents, alerts, risk explanations, report download and three-second polling. A blocked compromised document has a permitted retrieval execution, but its output is quarantined and never returned.
+
+## Cinematic dashboard and demo mode
+
+- Click **Demo mode** in the sidebar or **Run guided demo** in the overview.
+- Select **Run scenario** to submit the selected synthetic instruction to the live API. Next/Previous selects another scenario; it does not automatically execute it.
+- Seven guided scenarios cover valid attendance access, unauthorized salary access, authorized admin salary access, malicious instructions, deletion, compromised document output and an attempted bypass.
+- The pipeline replays the backend's recorded result. Green means a stage passed; red marks the inferred interception point; dimmed stages are skipped. It is an illustrative interpretation of audit data, not a live instrumented trace. In multi-call events, inspect the actual tool records for each operation.
+- Pause/Resume controls playback. Replay reuses the recorded event without sending another request; Run again sends a new assessment.
+- The rotating 3D-projected Canvas core is illustrative and uses the latest recorded decision's tone. Risk gauges, counts, charts and alerts are derived from actual audit events.
+- Use the Motion toggle to disable animations; the UI also respects system reduced-motion settings. No npm install, JavaScript framework or internet connection is needed to use the frontend.
+
+If port 8000 is already in use, start with `--port 8001` instead and open http://127.0.0.1:8001. Keep the terminal running and refresh the browser after frontend changes.
 
 ## Tests and evaluation
 
 ```sh
 python -m pytest -q
+node --test tests/frontend.test.mjs
 python evaluate.py
 ```
 
@@ -51,7 +64,7 @@ FastAPI/Pydantic/scikit-learn are used. Local environment had no package network
 - backend/agent.py: planner and guarded tool dispatcher
 - backend/audit.py: persistent audit history
 - backend/main.py: API and web app
-- frontend/: responsive dashboard and playground
+- frontend/: responsive cinematic dashboard, guided demo, model.mjs (pure view mapping), effects.mjs (native animations), core.mjs (Canvas 3D projection)
 - tests/: automated integration and enforcement tests
 - evaluate.py: reproducible evaluation script
 - compose.yaml, Dockerfile: local container configuration

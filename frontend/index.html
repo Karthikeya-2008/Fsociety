@@ -1,3 +1,20 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fsociety | Agent Security</title><link rel="stylesheet" href="/style.css"></head><body>
-<aside><div class="brand"><span class="logo">F</span><div>fsociety<span>AGENT SECURITY</span></div></div><div class="nav-label">WORKSPACE</div><nav id="nav"></nav><div class="sidefoot"><span class="dot"></span> Controlled environment<small>All employee data is simulated</small></div></aside>
-<main><header><div><span class="eyebrow">SECURITY OPERATIONS / AGENT ASSURANCE</span><h1 id="page-title">Security overview</h1></div><div class="online"><span class="dot"></span> Gateway online</div></header><section id="content"></section><footer>Fsociety Security Framework · Controlled demonstration · Not production-certified</footer></main><script type="module" src="/app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#080c13">
+<title>Fsociety — Security Operations</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<div class="ambient" aria-hidden="true"></div>
+<aside class="sidebar">
+  <a class="brand" href="#overview" aria-label="Fsociety overview"><span class="brandmark"><svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M18 2 32 10v16l-14 8-14-8V10L18 2Z" stroke="currentColor" stroke-width="1.5"/><path d="M12 11h13v4h-9v4h7v4h-7v5h-4V11Z" fill="currentColor"/></svg></span><span>fsociety<span class="brand-sub">AGENT ASSURANCE</span></span></a>
+  <div class="nav-label">WORKSPACE</div><nav id="nav" aria-label="Security center"></nav>
+  <div class="side-bottom"><button id="demo-toggle" class="demo-launch"><span class="play-icon">▶</span><span>Demo mode<small>Guided presentation</small></span><span class="arrow">↗</span></button><button id="motion-toggle" class="motion-toggle" aria-pressed="false">Motion <span class="switch"></span></button><div class="environment"><span class="status-dot"></span><div>Controlled environment<small>Synthetic HR data only</small></div></div></div>
+</aside>
+<main>
+<header class="topbar"><div><div class="breadcrumb">Security center <span>/</span> <span id="crumb">Overview</span></div><h1 id="page-title">Security overview</h1></div><div class="header-tools"><div class="status-pill" id="connection" role="status"><span class="status-dot"></span> Checking connection</div><span class="local-pill">LOCAL WORKSPACE</span></div></header>
+<section id="content" aria-live="off"></section>
+<footer><span>Fsociety · Autonomous Agent Security</span><span>Controlled demonstration — not production-certified</span></footer>
+</main>
+<div id="toast-root" class="toast-root" role="status" aria-live="polite"></div>
+<div id="intro" class="intro" hidden><div class="intro-grid"></div><div class="intro-inner"><div class="intro-radar"><span></span><span></span><span></span><svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M18 2 32 10v16l-14 8-14-8V10L18 2Z" stroke="currentColor" stroke-width="1.5"/><path d="M12 11h13v4h-9v4h7v4h-7v5h-4V11Z" fill="currentColor"/></svg></div><h2>fsociety<span>.</span></h2><p id="intro-status">Security center interface</p><div class="intro-progress"><i></i></div><small>Visual introduction · not a live diagnostic</small></div><button id="intro-skip" class="secondary">Skip introduction</button></div>
+<script type="module" src="/app.js"></script>
+</body></html>

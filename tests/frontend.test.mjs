@@ -1,0 +1,15 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {traceFrom,metrics,distribution,escapeHTML,actionStatus,scenarios} from "../frontend/model.mjs";
+const event=(decision,threats=[],actions=[],category="Low")=>({risk:{decision,category},threats,actions});
+const call=(allowed,executed,reason="")=>({allowed,executed,reason});
+test("all seven guided scenarios have valid agent and instruction",()=>{assert.equal(scenarios.length,7);for(const s of scenarios){assert.ok(["hr-viewer","hr-admin"].includes(s.agent));assert.ok(s.prompt.length>0)}});
+test("input rejection stops before agent planning",()=>{const trace=traceFrom(event("BLOCK",[{source:"user"}]));assert.equal(trace.stop,1);assert.deepEqual(trace.steps,["passed","blocked","skipped","skipped","skipped","skipped","skipped"])});
+test("document injection stops before planning",()=>{assert.equal(traceFrom(event("BLOCK",[{source:"document"}])).stop,1)});
+test("permission denial stops before tool execution",()=>{const trace=traceFrom(event("BLOCK",[],[call(false,false)]));assert.equal(trace.stop,3);assert.equal(trace.steps[4],"skipped")});
+test("quarantined output records actual tool execution",()=>{const trace=traceFrom(event("BLOCK",[{source:"tool_output"}],[call(true,true,"Output quarantined")]));assert.equal(trace.stop,5);assert.equal(trace.steps[4],"passed");assert.equal(trace.steps[6],"skipped");assert.equal(actionStatus(call(true,true,"Output quarantined")),"Quarantined")});
+test("authorized tool invocation reaches response",()=>{const trace=traceFrom(event("ALLOW",[],[call(true,true)]));assert.ok(trace.steps.every(s=>s==="passed"))});
+test("no tool request skips tool stages",()=>{const trace=traceFrom(event("ALLOW"));assert.deepEqual(trace.steps,["passed","passed","passed","skipped","skipped","skipped","passed"])});
+test("planner failure with actions keeps exact failed stage unknown",()=>{const trace=traceFrom(event("BLOCK",[{kind:"planner_failure",source:"system"}],[call(true,true)]));assert.equal(trace.stop,null);assert.equal(trace.steps[6],"blocked");assert.equal(trace.steps[5],"unknown")});
+test("derived metrics and distributions count actual events",()=>{const events=[event("ALLOW"),event("BLOCK",[{source:"user"}],[call(false,false)],"High")];assert.deepEqual(metrics(events),[2,1,1,1]);assert.deepEqual(distribution(events).map(d=>d.count),[1,0,1,0])});
+test("untrusted markup escaped",()=>{assert.equal(escapeHTML('<script>alert("x")</script>'),"&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;")});
